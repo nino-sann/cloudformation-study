@@ -1,0 +1,466 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: aws-study-cloudformation template
+
+Parameters:
+  KeyName:
+    Description: Name of an existing EC2 KeyPair to enable SSH access to the instance.
+    Type: AWS::EC2::KeyPair::KeyName
+  RDSUserName:
+    Description: RDS Master User Name
+    Type: String
+    Default: admin
+  RDSMasterUserPassword:
+    Description: RDS Master User Password
+    Type: String
+    NoEcho: true
+  CidrIpFromInternet:
+    Description: CIDR IP range for allowing access from the internet
+    Type: String
+    AllowedPattern: ^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])(\/32)$
+    ConstraintDescription: "IPアドレスは必ず 'x.x.x.x/32' の形式で入力してください。0.0.0.0/0は許可されていません。"
+  MyEmailAddress:
+    Description: Enter the email address for SNS subscription
+    Type: String
+  EC2AMIId:
+    Description: AMI ID
+    Type: AWS::EC2::Image::Id
+
+Resources: # このセクションが必要です
+ #VPC
+  awsstudyVPC: # リソースの論理ID
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      InstanceTenancy: default
+      Tags:
+        - Value: aws-study-vpc #お使いのVPC画面のName
+          Key: Name
+
+ #Internetgateway
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: aws-study-igw #インターネットゲートウェイ画面のName
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref awsstudyVPC
+      InternetGatewayId: !Ref InternetGateway
+
+ #Routetable-PublicSubnet
+  RoutetablePublicSubnet:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref awsstudyVPC
+      Tags:
+        - Key: Name
+          Value: aws-study-RouteTablePublicSubnet #ルートテーブル画面のName
+  RoutePublicSubnet:
+    Type: AWS::EC2::Route
+    DependsOn:
+      - AttachGateway
+    Properties:
+      RouteTableId: !Ref RoutetablePublicSubnet
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+ #Routetable-PrivateSubnet
+  RouteTablePrivateSubnet:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref awsstudyVPC
+      Tags:
+        - Key: Name
+          Value: aws-study-RouteTablePrivateSubnet #ルートテーブル画面のName
+
+ #Subnet
+  Public1Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: ap-northeast-1a
+      VpcId: !Ref awsstudyVPC
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: Public1-Subnet #サブネット画面のName
+  Public2Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: ap-northeast-1c
+      VpcId: !Ref awsstudyVPC
+      CidrBlock: 10.0.3.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: Public2-Subnet #サブネット画面のName
+  Private1Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: ap-northeast-1a
+      VpcId: !Ref awsstudyVPC
+      CidrBlock: 10.0.2.0/24
+      Tags:
+        - Key: Name
+          Value: Private1-Subnet #サブネット画面のName
+  Private2Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: ap-northeast-1c
+      VpcId: !Ref awsstudyVPC
+      CidrBlock: 10.0.4.0/24
+      Tags:
+        - Key: Name
+          Value: Private2-Subnet #サブネット画面のName
+
+ #Route-PublicSubnet
+  RouteTableAssocPublic1Subnet:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Public1Subnet
+      RouteTableId: !Ref RoutetablePublicSubnet
+  RouteTableAssocPublic2Subnet:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Public2Subnet
+      RouteTableId: !Ref RoutetablePublicSubnet
+
+ #Route-PrivateSubnet
+  RouteTableAssocPrivate1Subnet:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Private1Subnet
+      RouteTableId: !Ref RouteTablePrivateSubnet
+  RouteTableAssocPrivate2Subnet:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Private2Subnet
+      RouteTableId: !Ref RouteTablePrivateSubnet
+
+ #EC2 Security Group
+  awsstudyec2sg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: ec2-sg #セキリュティグループ画面のセキュリティグループ名 defalutにあたるもの
+      GroupDescription: SeGroupEC2kk
+      VpcId: !Ref awsstudyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref CidrIpFromInternet
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourceSecurityGroupId: !Ref ALBSecurityGroup
+      Tags:
+        - Key: Name
+          Value: aws-study-ec2-sg #セキュリティグループ画面のName
+ #EC2
+  #Public1EC2Instance:
+    #Type: AWS::EC2::Instance
+    #Properties:
+      #AvailabilityZone: ap-northeast-1a
+      #KeyName: !Ref KeyName
+      #DisableApiTermination: false
+      #ImageId: ami-03852a41f1e05c8e4
+      #InstanceType: t3.micro
+      #Monitoring: false
+      #SecurityGroupIds:
+        #- !Ref awsstudyec2sg
+      #SubnetId: !Ref Public1Subnet
+      #Tags:
+        #- Key: Name
+          #Value: aws-study-ec2 #インスタンス画面のName
+
+ #LaunchTemplate
+  EC2InstanceLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: aws-study-webserver-template
+      LaunchTemplateData:
+        TagSpecifications:
+        - ResourceType: "instance"
+          Tags:
+          - Key: Name
+            Value: aws-study-webserver
+        DisableApiTermination: false
+        KeyName: !Ref KeyName
+        ImageId: !Ref EC2AMIId
+        InstanceType: t3.micro
+        SecurityGroupIds:
+          - !Ref awsstudyec2sg
+  
+ #RDS Subnet Group
+  rdsDBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: RDS-Subnetgroup
+      SubnetIds:
+        - !Ref Private1Subnet
+        - !Ref Private2Subnet
+      Tags:
+        - Key: Name
+          Value: aws-study-rds-subnetgroup #サブネットグループのName
+ #RDS Security Group
+  RDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: rds-sg #セキリュティグループ画面のセキュリティグループ名 defalutにあたるもの
+      GroupDescription: SeGroup-RDS
+      VpcId: !Ref awsstudyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref awsstudyec2sg
+      Tags:
+        - Value: aws-study-rds-sg #セキュリティグループ画面のName
+          Key: Name
+ #RDS
+  Private1RDSInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      AllocatedStorage: 20
+      AllowMajorVersionUpgrade: false
+      AutoMinorVersionUpgrade: true
+      BackupRetentionPeriod: 1
+      DBInstanceClass: db.t4g.micro
+      DBName: rdsstudy
+      DBSubnetGroupName: !Ref rdsDBSubnetGroup
+      DeletionProtection: false
+      Engine: mysql
+      EngineVersion: 8.0.45
+      MasterUsername: !Ref RDSUserName
+      MasterUserPassword: !Ref RDSMasterUserPassword
+      MultiAZ: true
+      PubliclyAccessible: false
+      StorageType: gp2
+      Tags:
+        - Key: Name
+          Value: aws-study-rds #?
+      VPCSecurityGroups:
+        - !Ref RDSSecurityGroup
+
+#ALB Security Group
+  ALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: alb-sg #セキリュティグループ画面のセキュリティグループ名 defalutにあたるもの
+      GroupDescription: SeGroupELB
+      VpcId: !Ref awsstudyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: aws-study-alb-sg #セキュリティグループ画面のName
+#ALB Target Group
+  ALBTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      HealthCheckEnabled: true
+      HealthCheckIntervalSeconds: 30
+      HealthCheckPath: /
+      HealthCheckPort: traffic-port
+      HealthCheckProtocol: HTTP
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 5
+      UnhealthyThresholdCount: 2
+      IpAddressType: ipv4
+      Matcher:
+        HttpCode: "200,300,301"
+      Name: aws-study-alb-tg #ターゲットグループ画面のName
+      Port: 8080
+      Protocol: HTTP
+      VpcId: !Ref awsstudyVPC
+#ALB
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      IpAddressType: ipv4
+      Name: aws-study-alb #ロードバランサー画面のName?
+      Scheme: internet-facing
+      SecurityGroups:
+        - !Ref ALBSecurityGroup
+      Subnets:
+        - !Ref Public1Subnet
+        - !Ref Public2Subnet
+      Tags:
+        - Key: Name
+          Value: aws-study-alb #ロードバランサー画面のName? こっちはいる？
+      Type: application
+#ALB Listener
+  ALBListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      DefaultActions:
+        - TargetGroupArn: !Ref ALBTargetGroup
+          Type: forward
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 80
+      Protocol: HTTP
+
+#AutoScalingGroup
+  AutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: aws-study-autoscalinggroup
+      VPCZoneIdentifier:
+        - !Ref Public1Subnet
+        - !Ref Public2Subnet
+      LaunchTemplate:
+        LaunchTemplateId: !Ref EC2InstanceLaunchTemplate
+        Version: !GetAtt EC2InstanceLaunchTemplate.LatestVersionNumber
+      DesiredCapacity: 1
+      MaxSize: 2
+      MinSize: 1
+      TargetGroupARNs:
+        - !Ref ALBTargetGroup
+      MetricsCollection:
+        - Granularity: 1Minute
+          Metrics:
+            - GroupInServiceInstances
+    DependsOn:
+      - AttachGateway
+#AutoScaling ScalingPolicy
+  ScalingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref AutoScalingGroup
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ASGAverageCPUUtilization
+        TargetValue: 20
+
+#SNS Topic
+  SNSTopicEC2:
+    Type: AWS::SNS::Topic
+    Properties: 
+      DisplayName: "EC2 Monitoring Notifications" #メールのタイトル
+      TopicName: "EC2-MaxInstances-Alarm-Topic" #トピック画面の名前
+#SNS Subscription
+  SNSSubscriptionEC2:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref SNSTopicEC2
+      Protocol: "email"
+      Endpoint: !Ref MyEmailAddress
+#Cloud Watch Alarm
+  EC2MaxInstancesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: "EC2-MaxInstances-Alarm" #アラーム画面の名前
+      AlarmDescription: "Alarm when ASG reaches max instance count"
+      Namespace: AWS/AutoScaling
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref AutoScalingGroup     
+      MetricName: "GroupInServiceInstances"
+      Statistic: "Average"
+      Period: 60
+      Threshold: 2
+      ComparisonOperator: "GreaterThanOrEqualToThreshold"
+      EvaluationPeriods: 1
+      ActionsEnabled: true
+      AlarmActions:
+        - !Ref SNSTopicEC2
+
+#WAF
+  WebACL:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: aws-study-alb-waf #保護パック(WebACL)画面の名前
+      Scope: REGIONAL
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: true
+        MetricName: aws-study-alb-waf
+        SampledRequestsEnabled: true
+      Rules:
+        - Name: AWS-AWSManagedRulesCommonRuleSet #WAFのルール画面の名前
+          Priority: 1
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesCommonRuleSet
+          OverrideAction:
+            None: {}
+          VisibilityConfig:
+            MetricName: AWS-AWSManagedRulesCommonRuleSet
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+  WebACLAssociation:
+    Type: AWS::WAFv2::WebACLAssociation
+    Properties:
+      ResourceArn: !Ref ApplicationLoadBalancer
+      WebACLArn: !GetAtt WebACL.Arn
+#WAF Log
+  WAFLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: aws-waf-logs-alb-acl #Cloud Watch Log Manegementのロググループの名前
+      RetentionInDays: 1
+      Tags:
+        - Key: Name
+          Value: aws-waf-logs-alb-acl
+  WAFLogConfig:
+    DependsOn:
+      - WAFToCloudWatchLogsPolicy
+    Type: AWS::WAFv2::LoggingConfiguration
+    Properties:
+      ResourceArn: !GetAtt WebACL.Arn
+      LogDestinationConfigs:
+        - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:${WAFLogGroup}
+  WAFToCloudWatchLogsPolicy:
+    Type: AWS::Logs::ResourcePolicy
+    Properties:
+      PolicyName: WAFToCloudWatchLogsPolicy
+      PolicyDocument: !Sub |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AllowWAFToLog",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "delivery.logs.amazonaws.com"
+              },
+              "Action": [
+                "logs:CreateLogStream",
+                "logs:PutLogEvents"
+              ],
+              "Resource": "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:${WAFLogGroup}:*"
+            }
+          ]
+        }
+
+Outputs:
+#あるととても便利
+  Private1RDSInstance:
+    Description: Endpoint of the RDS Instance
+    Value: !GetAtt Private1RDSInstance.Endpoint.Address
+  ApplicationLoadBalancer:
+    Description: DNSName of the ALB
+    Value: !GetAtt ApplicationLoadBalancer.DNSName
+  SNSTopicEC2:
+    Description: ARN of the SNS Topic
+    Value: !GetAtt SNSTopicEC2.TopicArn
+#あると便利
+  awsstudyVPC:
+    Description: VPC ID
+    Value: !Ref awsstudyVPC
+  WebACL:
+    Description: ARN of the WebACL
+    Value: !GetAtt WebACL.Arn
+  WAFLogGroup:
+    Description: Name of the WAF LogGroup
+    Value: !Ref WAFLogGroup
