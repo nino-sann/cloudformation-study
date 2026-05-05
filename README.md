@@ -9,7 +9,7 @@ AWS CloudFormationを使用して、本番運用を想定したWebアプリケ�
 | カテゴリ | サービス | 
 |-----------|------------|
 | ネットワーク | VPC / Subnet / Route Table / Internet Gateway |
-| コンピューティング | EC2 / Launch Template / AutoScaling Group |
+| コンピューティング | EC2 / Launch Template / Auto Scaling Group |
 | ロードバランサー | ALB |
 | データベース | RDS(Multi-AZ) |
 | セキュリティ | WAF / Security Group |
@@ -29,7 +29,7 @@ AWS CloudFormationを使用して、本番運用を想定したWebアプリケ�
 - RDSパスワードはNoEcho:trueで保護
 
 #### 可用性・スケーラビリティ
-- AutoScaling GroupでEC2を1〜2台の範囲でスケール(CPU使用率を20%ターゲット)
+- Auto Scaling GroupでEC2を1〜2台の範囲でスケール(CPU使用率を20%ターゲット)
 - RDSをMulti-AZ構成にして障害時の自動フェイルオーバーに対応
 - ALBを2AZのPublicサブネットに配置して冗長化
 
@@ -72,14 +72,13 @@ AWS CloudFormationを使用して、本番運用を想定したWebアプリケ�
 | WAFLogGroup | WAFログのロググループ名 |
 
 ### 8. 削除手順
-1. コンソール画面からCloud Formationを選択
-2. スタックの削除を選択
-3. 実行
+1. コンソール画面からCloudFormationを選択
+2. スタックの削除を選択して削除を実行
 
 ### 9. 構築時のハマりポイント
 CloudWatch AlarmがASGのインスタンス数を監視できず、「データ不足」のまま解消されないという問題が発生しました。  
 コンソールやテンプレートの設定を見直しても原因が特定できなかったため、公式ドキュメントを確認したところ、Auto Scaling Groupのグループメトリクス収集はデフォルトで無効になっており、明示的に有効化しない限りCloudWatchにデータが送信されないことが判明しました。  
-CloudFormationのMetricsCollectionプロパティで有効化することで解消し、意図した通りアラーム発火時にSNSメール通知が届くことを確認しました。  
+CloudFormationのMetricsCollectionプロパティでメトリクス収集を有効化することで問題は解消し、意図した通りアラーム発火時にSNSメール通知が届くことを確認しました。  
 公式ドキュメントを確認することの重要性を実感しました。
 
 ### 10. 工夫した点
@@ -91,5 +90,7 @@ CloudFormationのMetricsCollectionプロパティで有効化することで解�
   EC2を直接定義せず、LaunchTemplate+AutoScaling Groupの構成にすることで、AMI更新やインスタンス設定変更をテンプレート側で一元管理できるようにしました。
 
 ### 11. 改善点
-- HTTPS対応：ACMを使ったSSL証明書の導入とALBリスナーの443番ポート化
-
+- HTTPS対応  
+  ACMを使ったSSL証明書の導入とALBリスナーの443番ポート化  
+- テンプレートの分割  
+  現在は1つのテンプレートで全リソースを管理しているため、リソースが増えるにつれて可読性・保守性が低下するという課題があります。ネットワーク層・アプリケーション層・監視層などの責務ごとにテンプレートを分割し、CloudFormationのネストされたスタックを活用することで、変更の影響範囲を限定できる構成への移行を検討しています。
